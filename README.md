@@ -8,6 +8,15 @@ Load the paclet from the checkout and launch a worker with your system Python.
 
 > __AI disclosure__: architecture, API, LLink were designed by human, native python bindings were written using LLM
 
+## Tested platforms
+- [x] MacOS ARM64 (no xcode)
+- [ ] MacOS x86
+- [ ] Linux ARM64
+- [ ] Linux x86
+- [x] Windows x86
+
+Note that no building step is needed
+
 ## First run
 
 From the project directory, run `wolframscript -file Examples/QuickStart.wls`.
