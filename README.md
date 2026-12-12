@@ -99,6 +99,21 @@ its original line endings.
 | `print('ok'); x * 2` | `<|"Output" -> "ok\n", "Result" -> 42|>` |
 | `object()` | `"[object]"` |
 
+Use `"OnNewSymbols" -> handler` to receive the names that a successful
+`pyExec` added to `core`. This example starts with a fresh worker.
+
+```wl
+pyExec[w, "core.Double = lambda args, env: 2 * interpretate(args[0], env)",
+  None, Print, "OnNewSymbols" -> Print]
+(* Prints {"Double"}. *)
+```
+
+The result callback runs first. The symbol callback then receives a list of
+strings in registration order, or `{}` if the call added no names. Reassigning
+an existing name, deleting a name, and defining a regular Python global all
+leave it out of the list. Failed and interrupted requests follow the usual
+error callback path. You can combine this option with `"WorkingDirectory"`.
+
 For a local import, temporarily change the process directory and prepend it to
 the module search path. Both are restored even if the script raises. Imported
 modules remain cached as usual.
@@ -132,35 +147,100 @@ an empty list. Resolution checks `env["scope"]` first, then `core`, trying the
 full context-qualified name before the short name in each. For example,
 ``setattr(core, "Demo`MySymbol", my_symbol)`` registers a specific WL context.
 
-## Data and arrays
+## Type conversions for `pyRun`
 
-The Python codec reads uncompressed WXF directly. It supports integers,
-machine reals, complex numbers, UTF-8 strings, booleans, Null, ByteArray,
-lists, associations, packed arrays and NumericArray. Associations become
-Python dictionaries with hashable keys. Rules lose any delayed semantics.
-Arbitrary-precision reals and rationals become Python floats. Python lists,
-tuples and dictionaries are encoded recursively. Unknown objects become
-`"[object]"`. This is a data bridge with registered symbol dispatch, not a
-general evaluator for all symbolic WL expressions.
+`pyRun[w, MySymbol[x], onResult, onError]` sends the evaluated Wolfram
+expression to the Python worker. Inside the registered Python handler,
+`interpretate(args[0], env)` gives you the value of `x`. The worker
+automatically encodes the handler's return value for `onResult`.
+
+### Wolfram argument → Python value
+
+| Wolfram value passed to the handler | Python value from `interpretate` |
+| --- | --- |
+| `Null` | `None` |
+| `True`, `False` | `True`, `False` (Python `bool`) |
+| `Integer`, including large integers | `int` |
+| Machine `Real` | `float` |
+| Arbitrary-precision `Real` | `float`, rounded to machine precision |
+| `Rational`, e.g. `1/3` | `float` from division |
+| `Complex`, e.g. `2 + 3 I` | `complex` with floating-point components |
+| `String` | `str` (UTF-8 text) |
+| `ByteArray` | `bytes` |
+| Ordinary `List`, including mixed, ragged and empty lists | `list`, with each element interpreted recursively |
+| Packed numeric list, e.g. a packed `Range[1000]` | Read-only NumPy `ndarray` with the serialized shape and dtype |
+| `NumericArray` | Read-only `wxf.NumericArray`, a NumPy `ndarray` subclass that retains the WL wrapper on return |
+| `Association` | `dict`. Keys and values are interpreted recursively. Keys must be hashable in Python. Delayed rules lose their delayed semantics. |
+| Registered symbol or call, e.g. `MySymbol[x]` | Result of its Python handler. The handler receives `args=None` for a bare symbol, `[]` for a zero-argument call, or a list of arguments for a call with arguments. |
+| Unregistered symbol or function head | Interpreting it raises an error delivered to `onError`. A handler can skip an unused argument. |
+
+With NumPy unavailable, packed lists and `NumericArray` inputs arrive as
+read-only `memoryview` objects. Complex arrays have an extra final axis of
+length two holding the real and imaginary components.
+
+### Python return value → Wolfram result
+
+| Python value returned by the handler | Wolfram value passed to `onResult` |
+| --- | --- |
+| `None` | `Null` |
+| `bool` | `True` or `False` |
+| `int` | `Integer`, including values outside the signed 64-bit range |
+| Finite `float` | Machine `Real` |
+| Finite `complex` | `Complex` with machine-real components |
+| `str` | `String` |
+| `bytes`, `bytearray` | `ByteArray` |
+| `list`, `tuple` | `List`, with elements encoded recursively |
+| `dict` | `Association`, with keys and values encoded recursively as immediate rules |
+| NumPy scalar, or a zero-dimensional `ndarray` | Its scalar value, using these same conversion rules. For example, `np.int32(7)` becomes `7`. |
+| Ordinary `ndarray` with a supported signed integer, real or complex dtype | Packed numeric `List` with the array's shape |
+| Ordinary `ndarray` with a supported unsigned integer dtype | `NumericArray` with the matching unsigned type |
+| `wxf.NumericArray` with a supported numeric dtype | `NumericArray` with the matching type, including signed, real and complex types |
+| Boolean `ndarray` | Nested or one-dimensional `List` of `True` and `False` |
+| Standard-library `array.array` or a new numeric `memoryview` | Signed integer and real formats become packed lists. Unsigned formats become `NumericArray`. For example, `memoryview(b"abc")` returns an `"UnsignedInteger8"` numeric array. |
+| Original fallback `memoryview` returned in the same request | Preserves the input's packed-list or `NumericArray` representation, element type and shape for nonempty arrays |
+| Supported numeric array with zero elements | `{}`. Shape and element type are lost. |
+| Other objects, or arrays with unsupported dtypes such as `float16`, string or object | The literal string `"[object]"` |
+
+### Numeric array element types
+
+Use this table to look up the NumPy dtype of an incoming WL `NumericArray`
+or the WL element type of a returned array. The last column applies to a
+new, nonempty, ordinary NumPy array.
+
+| WL `NumericArrayType` | NumPy dtype | WL result for ordinary `ndarray` |
+| --- | --- | --- |
+| `"Integer8"` | `int8` | Packed integer list |
+| `"Integer16"` | `int16` | Packed integer list |
+| `"Integer32"` | `int32` | Packed integer list |
+| `"Integer64"` | `int64` | Packed integer list |
+| `"UnsignedInteger8"` | `uint8` | `NumericArray` |
+| `"UnsignedInteger16"` | `uint16` | `NumericArray` |
+| `"UnsignedInteger32"` | `uint32` | `NumericArray` |
+| `"UnsignedInteger64"` | `uint64` | `NumericArray` |
+| `"Real32"` | `float32` | Packed real list |
+| `"Real64"` | `float64` | Packed real list |
+| `"ComplexReal32"` | `complex64` | Packed complex list |
+| `"ComplexReal64"` | `complex128` | Packed complex list |
+
+### Using literal and packed lists in the same handler
+
+For numerical operations, `np.asanyarray` converts a Python list and reuses
+an existing NumPy array. The same handler can then accept either WL representation.
 
 ```wl
 pyExec[w, "
 import numpy as np
 def summarize(args, env):
-    data = interpretate(args[0], env)
+    data = np.asanyarray(interpretate(args[0], env))
     return {'mean': data.mean(), 'doubled': data * 2}
 core.SummarizeData = summarize
 ", None, Print];
 
-pyRun[w, SummarizeData[N[Range[100000]]], Print, Print];
+pyRun[w, SummarizeData[{1, 2, 3, 4, 5}], Print, Print];
+pyRun[w, SummarizeData[Range[1000]], Print, Print];
 ```
 
-- Packed arrays arrive as NumPy ndarrays. NumericArray uses an ndarray subclass
-  to retain its wrapper. New signed integer, real and complex ndarrays return
-  as packed arrays. Unsigned arrays return as NumericArray. Integer widths
-  8/16/32/64, real widths 32/64 and complex component widths 32/64 are supported.
-  Empty arrays return an empty list.
-- **Inputs are read-only views valid for the current request.** The next job
+- **Input array views are read-only and valid for the current request.** The next job
   reuses the buffer. Use `saved = interpretate(args[0], env).copy()` with NumPy
   to retain data or modify it. Without NumPy, use `.tolist()` or `.tobytes()`.
   Fallback complex views have a final axis of real/imaginary pairs.
