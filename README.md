@@ -23,7 +23,7 @@ From the project directory, run `wolframscript -file Examples/QuickStart.wls`.
 In a notebook, load the package in its own cell.
 
 ```wl
-PacletDirectoryLoad["/absolute/path/to/WXFPython"];
+PacletDirectoryLoad["/absolute/path/to/PyWorker"];
 Needs["CoffeeLiqueur`PyWorker`"]
 ```
 
@@ -42,9 +42,11 @@ def my_symbol(args, env):
 core.MySymbol = my_symbol
 print('ready')
 ", Print, Print];
+```
 
+```wl
 pyRun[w, MySymbol[6, MySymbol[2, 3]], Print, Print];
-(* The callbacks print ready and 36, in order. *)
+(* The callbacks print 36 *)
 ```
 
 Once finished, evaluate `pyKill[w]`. In a script, keep the kernel alive until
@@ -360,13 +362,5 @@ startup, excluding first-time installation and user handler definitions.
 | 32 MB NumPy multiply by two | 25 | 28.64–28.83 ms | — |
 
 Single-request times run from WL submission through callback entry, including
-serialization, transport, computation and decoding. The script yields with
-`Pause[0]` while awaiting those callbacks. This can consume CPU. With
-`Pause[.001]` instead, Python scalar median latency rose to 231–234 µs and
-the 95th percentile reached 1.42–1.49 ms. The worker itself blocks when idle.
-
-Sizes refer to packed float64 input bytes. Echo and multiply return the full
-array. Sum returns a scalar. Echoing 32 MB each way in about 24 ms corresponds
-to 2.7 GB/s of combined application payload. These results compare the complete
-WL APIs, which use different serialization functions. They do not measure raw
-shared-memory bandwidth or imply equal performance for arbitrary Python and C code.
+serialization, transport, computation and decoding. Echoing 32 MB each way in about 24 ms corresponds
+to 2.7 GB/s of combined application payload. 
