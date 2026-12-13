@@ -313,7 +313,7 @@ per command and ten restarts per worker.
 
 - `Kernel/` contains the WL package, dependency setup, queue and LibraryLink loader.
 - `Python/` contains the persistent interpreter, WXF codec and process entry point.
-- `Native/` adapts WXFC's asynchronous LibraryLink transport. A small C bridge
+- `Native/` adapts asynchronous LibraryLink transport. A small C bridge
   loaded via ctypes maps process memory and exchanges control messages.
 - `LibraryResources/` includes macOS 11+ ARM64 and x86-64, Linux ARM64 and
   x86-64 (kernel 5.3+, glibc 2.34+, procfs), and Windows 10+ x86-64 builds.
@@ -339,27 +339,26 @@ Clang on macOS. The build writes per-platform SHA-256 manifests.
 ## Benchmarks
 
 Run `wolframscript -file Benchmarks/Workers.wls` from this directory.
-The script also tests WXFC when it finds a sibling `WXFC/PacletInfo.wl`.
-It checks all returned values and queued callback order.
+
 
 The table shows the range of medians from two runs on an Apple M1 with 16 GB
 RAM, Wolfram Engine 14.1, CPython 3.14.7 and NumPy 2.5.5. Each worker had
 40 MiB per direction. Launch includes the cached dependency check and worker
 startup, excluding first-time installation and user handler definitions.
 
-| Operation | Samples per run | WXFPython | WXFC |
-| --- | ---: | ---: | ---: |
-| Launch | 5 | 134–135 ms | 5.51–5.63 ms |
-| Scalar identity | 1,000 | 134 µs | 132 µs |
-| Nested addition | 500 | 137–139 µs | 133–134 µs |
-| pyExec evaluating 6 * 7 | 300 | 157–158 µs | — |
-| Queued scalar calls/s | 5 × 1,000 | 7,812–7,869 | 7,285–7,361 |
-| 80 kB echo | 200 | 178–180 µs | 173–177 µs |
-| 8 MB echo | 50 | 5.67–5.79 ms | 5.59–5.69 ms |
-| 32 MB echo | 25 | 23.79–23.91 ms | 24.26–24.33 ms |
-| 8 MB NumPy sum | 50 | 1.32–1.35 ms | — |
-| 32 MB NumPy sum | 25 | 7.00–7.19 ms | — |
-| 32 MB NumPy multiply by two | 25 | 28.64–28.83 ms | — |
+| Operation | Samples per run | WXFPython |
+| --- | ---: | ---: | 
+| Launch | 5 | 134–135 ms | 
+| Scalar identity | 1,000 | 134 µs | 
+| Nested addition | 500 | 137–139 µs | 
+| pyExec evaluating 6 * 7 | 300 | 157–158 µs |
+| Queued scalar calls/s | 5 × 1,000 | 7,812–7,869 | 
+| 80 kB echo | 200 | 178–180 µs | 
+| 8 MB echo | 50 | 5.67–5.79 ms | 
+| 32 MB echo | 25 | 23.79–23.91 ms | 
+| 8 MB NumPy sum | 50 | 1.32–1.35 ms | 
+| 32 MB NumPy sum | 25 | 7.00–7.19 ms | 
+| 32 MB NumPy multiply by two | 25 | 28.64–28.83 ms | 
 
 Single-request times run from WL submission through callback entry, including
 serialization, transport, computation and decoding. Echoing 32 MB each way in about 24 ms corresponds
